@@ -1,0 +1,183 @@
+classDiagram
+    direction LR
+
+    class Goal {
+        +string id
+        +string name
+        +string department_id
+        +string owner_id
+        +GoalPeriod period
+        +string metric
+        +number weight
+        +number progress
+        +GoalStatus status
+        +GoalType goal_type
+        +string|null parent_goal_id
+        +string created_at
+    }
+
+    class Plan {
+        +string id
+        +string goal_id
+        +string|null budget_id
+        +string name
+        +string owner_id
+        +string[] assistant_ids
+        +string start_time
+        +string end_time
+        +PlanPriority priority
+        +string description
+        +number progress
+        +string current_issue
+        +string deliverable
+        +PlanCreateType create_type
+        +PlanLevel plan_level
+        +PlanStatus status
+        +string created_at
+    }
+
+    class Budget {
+        +string id
+        +string name
+        +string department_id
+        +string goal_id
+        +BudgetType budget_type
+        +number total_amount
+        +number used_amount
+        +number remaining_amount
+        +BudgetStatus status
+        +GoalPeriod period
+        +string created_at
+    }
+
+    class BudgetConsumption {
+        +string id
+        +string budget_id
+        +string plan_id
+        +number amount
+        +ConsumptionType type
+        +string description
+        +string operator_id
+        +string created_at
+    }
+
+    class Department {
+        +string id
+        +string name
+        +string|null parent_id
+        +string manager_id
+    }
+
+    class User {
+        +string id
+        +string name
+        +string department_id
+        +UserRole role
+        +string email
+        +string password_hash
+    }
+
+    class OperationLog {
+        +string id
+        +string entity_type
+        +string entity_id
+        +string action
+        +string|null old_value
+        +string|null new_value
+        +string operator_id
+        +string created_at
+    }
+
+    class Alert {
+        +string id
+        +AlertType type
+        +string entity_type
+        +string entity_id
+        +string message
+        +AlertStatus status
+        +string target_user_id
+        +string created_at
+    }
+
+    class AIReport {
+        +string id
+        +AIReportType type
+        +string content
+        +string|null goal_id
+        +string period_start
+        +string period_end
+        +string created_at
+    }
+
+    Goal "1" --> "*" Plan : has
+    Goal "1" --> "*" Budget : has
+    Plan "*" --> "1" Goal : belongs_to
+    Plan "*" --> "0..1" Budget : consumes
+    Budget "*" --> "1" Goal : linked_to
+    Budget "1" --> "*" BudgetConsumption : records
+    Plan "1" --> "*" BudgetConsumption : generates
+    Department "1" --> "*" User : has
+    Department "0..1" --> "*" Department : children
+    User "1" --> "*" OperationLog : operates
+    User "1" --> "*" Alert : receives
+
+    class GoalService {
+        +createGoal(data) Goal
+        +getGoalById(id) Goal
+        +listGoals(filters) Goal[]
+        +updateGoal(id, data) Goal
+        +voidGoal(id) Goal
+        +reviewGoal(id) AIReport
+        +recalculateGoalProgress(goal_id) number
+    }
+
+    class PlanService {
+        +createPlan(data) Plan
+        +getPlanById(id) Plan
+        +listPlans(filters) Plan[]
+        +updatePlan(id, data) Plan
+        +updatePlanStatus(id, status) Plan
+        +updatePlanProgress(id, progress) Plan
+        +scanPlanStatus() void
+    }
+
+    class BudgetService {
+        +createBudget(data) Budget
+        +getBudgetById(id) Budget
+        +listBudgets(filters) Budget[]
+        +updateBudget(id, data) Budget
+        +freezeBudget(id) Budget
+        +unfreezeBudget(id) Budget
+        +deductAmount(budget_id, amount) Budget
+        +checkBudgetStatus(budget_id) BudgetStatus
+    }
+
+    class ConsumptionService {
+        +createConsumption(data) BudgetConsumption
+        +listConsumptions(filters) BudgetConsumption[]
+        +getByBudgetId(budget_id) BudgetConsumption[]
+    }
+
+    class AlertService {
+        +createAlert(data) Alert
+        +listAlerts(user_id, status) Alert[]
+        +markRead(id) Alert
+        +markAllRead(user_id) number
+        +notifyOverspent(budget_id) void
+        +notifyPlanOverdue(plan_id) void
+    }
+
+    class AIService {
+        +decomposeGoal(goal_id) object
+        +generateReport(type, params) AIReport
+        +smartAlert() Alert[]
+    }
+
+    GoalService --> Goal : manages
+    PlanService --> Plan : manages
+    PlanService --> GoalService : triggers recalculate
+    BudgetService --> Budget : manages
+    ConsumptionService --> BudgetConsumption : manages
+    ConsumptionService --> BudgetService : triggers deduct
+    ConsumptionService --> AlertService : triggers notify
+    PlanService --> AlertService : triggers notify

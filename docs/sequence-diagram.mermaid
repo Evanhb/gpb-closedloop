@@ -1,0 +1,108 @@
+sequenceDiagram
+    actor Admin as 管理层
+    participant FE as 前端React
+    participant API as Express路由层
+    participant GS as GoalService
+    participant BS as BudgetService
+    participant PS as PlanService
+    participant CS as ConsumptionService
+    participant DB as SQLite
+    participant LOG as Logger中间件
+    participant ALERT as AlertService
+    participant JOB as 定时任务
+
+    Admin->>FE: 点击「创建目标」
+    FE->>API: POST /api/goals {name, department_id, ...}
+    API->>LOG: AOP记录操作日志
+    API->>GS: createGoal(data)
+    GS->>GS: BR-15校验: 数据完整性
+    GS->>DB: INSERT INTO goals
+    GS-->>API: Goal对象
+    API-->>FE: {code:0, data: Goal}
+    FE-->>Admin: 目标创建成功
+
+    Admin->>FE: 点击「创建预算」
+    FE->>API: POST /api/budgets {goal_id, total_amount, ...}
+    API->>LOG: AOP记录操作日志
+    API->>BS: createBudget(data)
+    BS->>BS: BR-03校验: goal_id必填+目标存在
+    BS->>BS: BR-15校验: 不可孤立
+    BS->>DB: INSERT INTO budgets (remaining=total)
+    BS-->>API: Budget对象
+    API-->>FE: {code:0, data: Budget}
+    FE-->>Admin: 预算创建成功
+
+    Admin->>FE: 点击「创建计划」
+    FE->>FE: BR-01前端: goal_id下拉必选
+    FE->>API: POST /api/plans {goal_id, budget_id, ...}
+    API->>LOG: AOP记录操作日志
+    API->>PS: createPlan(data)
+    PS->>PS: BR-01校验: goal_id必填+目标存在
+    PS->>PS: BR-02校验: 状态→进行中时budget_id必填
+    PS->>PS: BR-15校验: 不可孤立
+    PS->>DB: INSERT INTO plans
+    PS-->>API: Plan对象
+    API-->>FE: {code:0, data: Plan}
+    FE-->>Admin: 计划创建成功
+
+    Admin->>FE: 点击「开始执行」
+    FE->>FE: BR-02前端: budget_id为空则disabled
+    FE->>API: PATCH /api/plans/:id/status {status:'进行中'}
+    API->>PS: updatePlanStatus(id, '进行中')
+    PS->>PS: BR-02后端: budget_id为空则抛403
+    PS->>PS: BR-12校验: 状态流转合法性
+    PS->>DB: UPDATE plans SET status='进行中'
+    PS-->>API: Plan对象
+    API-->>FE: {code:0, data: Plan}
+    FE-->>Admin: 计划开始执行
+
+    Admin->>FE: 录入预算消耗
+    FE->>API: POST /api/consumptions {budget_id, plan_id, amount}
+    API->>CS: createConsumption(data)
+    CS->>CS: BR-05校验: 余额不足→抛403
+    CS->>CS: BR-04: 事务内扣减余额
+    CS->>DB: BEGIN TRANSACTION
+    CS->>DB: INSERT INTO budget_consumptions
+    CS->>DB: UPDATE budgets SET used_amount+=amount, remaining_amount-=amount
+    CS->>CS: BR-13: 余额<20%→status='即将超支'
+    CS->>CS: BR-14: 余额≤0→status='已超支'
+    CS->>DB: UPDATE budgets SET status=...
+    CS->>DB: COMMIT
+    CS->>CS: BR-10: 超支→触发通知
+    CS->>ALERT: 发送预警通知(主管+财务)
+    ALERT->>DB: INSERT INTO alerts
+    CS-->>API: Consumption对象
+    API-->>FE: {code:0, data: Consumption}
+    FE-->>Admin: 消耗录入成功
+
+    Admin->>FE: 更新计划进度
+    FE->>API: PATCH /api/plans/:id/progress {progress:80}
+    API->>PS: updatePlanProgress(id, 80)
+    PS->>DB: UPDATE plans SET progress=80
+    PS->>GS: recalculateGoalProgress(goal_id)
+    GS->>DB: SELECT plans WHERE goal_id=?
+    GS->>GS: BR-06: progress = Σ(计划完成率×权重)/Σ权重
+    GS->>DB: UPDATE goals SET progress=...
+    GS->>GS: BR-09: 周期结束+progress<100→标记未达标
+    GS-->>PS: 新进度
+    PS-->>API: Plan对象
+    API-->>FE: {code:0, data: Plan}
+    FE-->>Admin: 进度更新成功
+
+    JOB->>PS: scanPlanStatus()
+    PS->>DB: SELECT plans WHERE end_time接近/已过
+    PS->>PS: BR-07: 截止前24h→延期预警
+    PS->>PS: BR-08: 已过期→已逾期
+    PS->>DB: UPDATE plans SET status=...
+    PS->>ALERT: 生成预警通知
+    ALERT->>DB: INSERT INTO alerts
+
+    Admin->>FE: 点击「复盘」
+    FE->>API: POST /api/goals/:id/review
+    API->>GS: reviewGoal(id)
+    GS->>DB: 查询目标+计划+预算全量数据
+    GS->>GS: AI生成复盘报告(占位)
+    GS->>DB: INSERT INTO ai_reports
+    GS-->>API: AIReport
+    API-->>FE: {code:0, data: AIReport}
+    FE-->>Admin: 复盘报告展示
